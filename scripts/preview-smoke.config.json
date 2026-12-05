@@ -1,0 +1,19 @@
+{
+  "session": {
+    "path": "/api/auth/session",
+    "body": {
+      "idToken": "{{ID_TOKEN}}"
+    }
+  },
+  "checks": [
+    {
+      "path": "/api/auth/session",
+      "auth": "cookie",
+      "contains": "uid",
+      "signedOut": [
+        200
+      ],
+      "signedOutContains": "\"session\":null"
+    }
+  ]
+}
