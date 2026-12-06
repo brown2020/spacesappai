@@ -14,6 +14,23 @@
         200
       ],
       "signedOutContains": "\"session\":null"
+    },
+    {
+      "path": "/api/auth-endpoint",
+      "method": "POST",
+      "auth": "cookie",
+      "note": "Liveblocks auth denies a room the user has no entry for",
+      "body": {
+        "room": "preview-smoke-no-access"
+      },
+      "expect": [
+        403
+      ],
+      "contains": "You do not have access to this room",
+      "signedOut": [
+        401
+      ],
+      "signedOutContains": "Please sign in to continue."
     }
   ]
 }

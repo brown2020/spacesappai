@@ -32,10 +32,37 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: |
           set -euo pipefail
           url=""
           for _ in $(seq 1 60); do
+            # This Vercel project reports builds only as a "Vercel" commit status
+            # (no GitHub Deployments). Its target_url names the team, project and
+            # deployment id; the branch alias is only used once its HTML embeds
+            # that exact deployment id, so a stale alias is never tested.
+            vs=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${{ github.repository }}/commits/$SHA/status" |
+              jq -c '[.statuses[]? | select(.context == "Vercel")][0] // empty')
+            vstate=$(printf '%s' "$vs" | jq -r '.state // empty')
+            if [ "$vstate" = "failure" ] || [ "$vstate" = "error" ]; then
+              echo "Vercel preview deployment for $SHA failed" >&2; exit 1
+            fi
+            if [ "$vstate" = "success" ]; then
+              target=$(printf '%s' "$vs" | jq -r '.target_url // empty')
+              if [[ "$target" =~ ^https://vercel\.com/([^/]+)/([^/]+)/([A-Za-z0-9]+)/?$ ]]; then
+                team="${BASH_REMATCH[1]}"; project="${BASH_REMATCH[2]}"; dpl="${BASH_REMATCH[3]}"
+                slug=$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')
+                alias="https://${project}-git-${slug}-${team}.vercel.app"
+                hdr=()
+                [ -n "${VERCEL_AUTOMATION_BYPASS_SECRET:-}" ] && hdr=(-H "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET")
+                if curl -sS --max-time 30 "${hdr[@]}" "$alias/" | grep -q "dpl_${dpl}"; then
+                  url="$alias"; break
+                fi
+                echo "Waiting for $alias to serve dpl_${dpl}"
+              fi
+            fi
             deps=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/${{ github.repository }}/deployments?sha=$SHA&per_page=20")
             for id in $(printf '%s' "$deps" | jq -r 'if type=="array" then .[] | select((.environment // "") | test("^Preview"; "i")) | .id else empty end'); do
